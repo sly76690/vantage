@@ -28,3 +28,12 @@ python3 tools/verify-package.py build/Vantage-0.1.0.pkg
 - Repris d'Octant : deux VCO par voix avec SHAPE continu, POLY-MOD, mixer, deux filtres routables, séquenceur 64 pas (REC / OVD / EDIT / LIVE, mémoires), arpège, effets (chorus, phaser, drive), delay, reverb.
 - Façade : logo V8, sections de jeu en violet, sections de synthèse en gris acier.
 - Tests : suite audio, interface, presets, et `Tests/Multimode.h`, `Tests/VoiceModules.h`, `Tests/ChordMemory.h`.
+
+## .MID (v0.2.0)
+
+Deux touches qui sortent des fichiers MIDI, à glisser vers le DAW (SlyDAW, Ableton, Logic) ou à cliquer (fichier posé sur le Bureau et montré dans le Finder) :
+
+- **SEQUENCE EDIT → .MID** : la séquence telle qu'elle joue sans touche tenue (lignes SEQ et OVD), au STEP, au GATE et au tempo de l'horloge.
+- **CAPTURE .MID** (au-dessus de OCT +) : ce qui vient d'être joué au clavier, toujours gardé sans rien armer, depuis le dernier silence d'au moins 4 s. DAW en lecture : le fichier commence à la mesure de la première note. Les touches sont prises avant HOLD et l'arpégiateur.
+
+Brique commune `Source/SFMidi.h` : le même fichier dans tous les synthés SF Instruments (Octant, Orbit 106, Vantage, Nocturne…) ; une correction se fait dans un projet puis le fichier est recopié à l'identique.

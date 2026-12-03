@@ -789,6 +789,13 @@ private:
    const bool down = lfoTrigButton.isDown(); if (down == lfoTrigDown) return; lfoTrigDown = down;
    auto* trig = orbit.state.getParameter("lfoTrig"); trig->beginChangeGesture(); trig->setValueNotifyingHost(down ? 1.f : 0.f); trig->endChangeGesture();
   };
+  // CAPTURE .MID: what was just played on the keys (always kept, nothing to arm), from the last silence of 4 s:
+  // dragged to the DAW it lands as a clip (on its bar when the DAW was playing), clicked it goes on the Desktop.
+  caption("CAPTURE",{left+10,keysY+9,80,16},-1,12); labels.getLast()->setFont(orbitui::legend(10.5f));
+  addButton(captureKey, ".MID", {left + 96, keysY + 4, 68, 26}, neutral, 0); captureKey.getProperties().remove("cream"); captureKey.getProperties().set("fontSize", 11.f);
+  captureKey.setTooltip("Ce que tu viens de jouer (depuis le dernier silence de 4 s) en fichier MIDI : glisser vers SlyDAW / Ableton, ou clic = sur le Bureau");
+  captureKey.make = [this] { return orbit.capture.lastTake("Vantage take").file; };
+  captureKey.fileName = [] { return "Vantage take " + Time::getCurrentTime().formatted("%H-%M-%S"); };
   compactKnob("bendFilter","MOD.",{left+86,keysY+157,88,60}); labels.getLast()->setFont(orbitui::legend(10.5f));
   caption("PITCH",{left+10,keysY+33,62,16},-1,12); labels.getLast()->setFont(orbitui::legend(10.5f));
   pitchWheel.setName("Pitch bend");pitchWheel.getProperties().set("pitchWheel",true);
@@ -1007,7 +1014,7 @@ private:
  // the selected step. The audio side does the replacing, so the keys are heard while editing.
  struct SequenceEditor : Component {
   explicit SequenceEditor(Orbit& o):orbit(o){
-   for(auto* b:{&prev,&next,&add,&rest,&insert,&remove,&clearOvd,&mergeOvd,&done}){addAndMakeVisible(*b);b->setWantsKeyboardFocus(false);b->getProperties().set("fontSize",12.f);}
+   for(auto* b:std::initializer_list<TextButton*>{&prev,&next,&add,&rest,&insert,&remove,&clearOvd,&mergeOvd,&midiOut,&done}){addAndMakeVisible(*b);b->setWantsKeyboardFocus(false);b->getProperties().set("fontSize",12.f);}
    add.setClickingTogglesState(true);setWantsKeyboardFocus(false);
    prev.onClick=[this]{select(orbit.editStep.load()-1,lane());};next.onClick=[this]{select(orbit.editStep.load()+1,lane());};
    add.onClick=[this]{orbit.editAdds.store(add.getToggleState());repaint();};
@@ -1017,7 +1024,14 @@ private:
    clearOvd.onClick=[this]{orbit.editSequence([](Arpeggiator::Sequence& q){q.clearOverdub();});};
    mergeOvd.onClick=[this]{orbit.editSequence([](Arpeggiator::Sequence& q){q.mergeOverdub();});};
    done.onClick=[this]{if(onClose)onClose();};
+   // .MID: the sequence as played with no key held, at the clock's STEP, GATE and tempo: dragged to the DAW or clicked to the Desktop.
+   midiOut.setButtonText(".MID");midiOut.setTooltip("La séquence en fichier MIDI : glisser vers SlyDAW / Ableton, ou clic = sur le Bureau");
+   midiOut.make=[this]{const auto q=orbit.sequenceCopy();if(q.length==0)return MidiFile();
+    const double steps[]={1.,.5,.25,.125};const int division=jlimit(0,3,int(orbit.state.getRawParameterValue("arpDivision")->load()));
+    return q.toMidi(steps[division],orbit.state.getRawParameterValue("arpGate")->load(),orbit.clockBpm.load(),sequenceName());};
+   midiOut.fileName=[this]{return sequenceName();};
   }
+  String sequenceName() const {const int slot=orbit.sequenceSlot();return slot>=0?"Vantage SEQ "+String(slot+1):String("Vantage sequence");}
   bool lane() const {return orbit.editLane.load();}
   void open(){if(orbit.sequenceLength()==0)orbit.editSequence([](Arpeggiator::Sequence& q){q.insertAfter(-1);});orbit.editAdds.store(add.getToggleState());select(jmax(0,orbit.editStep.load()),lane());setVisible(true);toFront(false);}
   void close(){orbit.editStep.store(-1);setVisible(false);}
@@ -1028,7 +1042,7 @@ private:
   Rectangle<int> stepArea(int i) const {const int w=(getWidth()-64)/16;return {52+(i%16)*w,40+(i/16)*66,w-4,62};}
   Rectangle<int> laneCell(int i,bool dub) const {auto r=stepArea(i);return dub?r.withTrimmedTop(32):r.withHeight(30);}
   void resized() override {auto row=Rectangle<int>(12,getHeight()-46,getWidth()-24,34);
-   for(auto* b:{&prev,&next,&add,&rest,&insert,&remove,&clearOvd,&mergeOvd})b->setBounds(row.removeFromLeft(118).reduced(4,0));done.setBounds(row.removeFromRight(110).reduced(4,0));}
+   for(auto* b:std::initializer_list<TextButton*>{&prev,&next,&add,&rest,&insert,&remove,&clearOvd,&mergeOvd,&midiOut})b->setBounds(row.removeFromLeft(118).reduced(4,0));done.setBounds(row.removeFromRight(110).reduced(4,0));}
   void paint(Graphics& g) override {using namespace orbitui;const Colour blue(0xff6cc4ff);
    g.setColour(Colour(0xff0b0c0d));g.fillRoundedRectangle(getLocalBounds().toFloat(),6);g.setColour(teal);g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(1),6,2);
    g.setColour(ink);g.setFont(face(18.f,true));g.drawText("SEQUENCE EDIT",14,8,240,24,Justification::centredLeft);
@@ -1051,7 +1065,7 @@ private:
    for(int i=0;i<jmin(64,sequence.length+1);++i){
     if(i==sequence.length&&stepArea(i).contains(e.getPosition())){orbit.editSequence([](Arpeggiator::Sequence& q){q.insertAfter(q.length-1);});select(i,false);return;}
     for(const bool dub:{false,true})if(i<sequence.length&&laneCell(i,dub).contains(e.getPosition())){select(i,dub);return;}}}
-  Orbit& orbit;TextButton prev{"<  STEP"},next{"STEP  >"},add{"ADD"},rest{"CLEAR"},insert{"INSERT"},remove{"DELETE"},clearOvd{"CLEAR OVD"},mergeOvd{"MERGE OVD"},done{"DONE"};
+  Orbit& orbit;TextButton prev{"<  STEP"},next{"STEP  >"},add{"ADD"},rest{"CLEAR"},insert{"INSERT"},remove{"DELETE"},clearOvd{"CLEAR OVD"},mergeOvd{"MERGE OVD"},done{"DONE"};sfmidi::DragOutButton midiOut;
   std::function<void()> onClose;Arpeggiator::Sequence sequence;String shownText;int shownStep=-2;
  };
  void showSequenceEditor(bool show){if(show)sequenceEditor.open();else sequenceEditor.close();}
@@ -1064,6 +1078,7 @@ SequenceEditor sequenceEditor{orbit};
  struct Sync { std::unique_ptr<SyncKey> key; std::unique_ptr<SyncKnob> knob; Slider* free = nullptr; Label* value = nullptr; const char* id = ""; bool wasSynced = true; };
  OwnedArray<Sync> syncs;
  OwnedArray<TextButton> bankButtons, patchButtons;
+ sfmidi::DragOutButton captureKey; TooltipWindow tooltips { this, 700 };
  Slider pitchWheel; ComboBox presets; TextButton saveButton, loadButton, octDown, octUp, midiButton, lfoTrigButton; bool lfoTrigDown = false; void* forceMonitor = nullptr; int sentPressure = 0;
  StringArray userNames, soundNames; String displayLine; Colour sectionColour{orbitui::neutral};
  int page = 0, octave = 2, shownBank = 0, lastProgram = -1;

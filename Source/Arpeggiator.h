@@ -36,6 +36,18 @@ public:
   void fromString(const juce::String& text){clear();for(const auto& step:juce::StringArray::fromTokens(text,";","")){if(step.trim().isEmpty())continue;
    int chord[maxNotes];bool dub[maxNotes]{};int n=0;if(step.trim()!="r")for(const auto& v:juce::StringArray::fromTokens(step,",",""))if(n<maxNotes){dub[n]=v.trim().endsWithChar('o');chord[n++]=juce::jlimit(0,127,v.getIntValue());}
    if(add(chord,n))for(int k=0;k<n;++k)dubbed[size_t(length-1)][size_t(k)]=dub[k];}updateRoot();}
+  // .MID: the sequence as a MIDI file, one pass as recorded (no key held: no transposition). Each step lasts stepBeats,
+  // its notes (SEQ and OVD lines) are held for gate of the step at velocity 0.8, as the sequencer plays them.
+  juce::MidiFile toMidi(double stepBeats,float gate,double bpm,const juce::String& name) const {
+   constexpr int ppq=960;juce::MidiFile file;file.setTicksPerQuarterNote(ppq);juce::MidiMessageSequence seq;
+   seq.addEvent(juce::MidiMessage::tempoMetaEvent(juce::roundToInt(60000000.0/juce::jlimit(20.0,300.0,bpm))),0);
+   seq.addEvent(juce::MidiMessage::timeSignatureMetaEvent(4,4),0);seq.addEvent(juce::MidiMessage::textMetaEvent(3,name),0);
+   const double step=stepBeats*ppq,held=juce::jmax(1.0,step*double(gate));
+   for(int i=0;i<length;++i)for(int k=0;k<count[size_t(i)];++k){const int note=juce::jlimit(0,127,notes[size_t(i)][size_t(k)]);
+    seq.addEvent(juce::MidiMessage::noteOn(1,note,.8f).withTimeStamp(i*step));seq.addEvent(juce::MidiMessage::noteOff(1,note).withTimeStamp(i*step+held));}
+   seq.addEvent(juce::MidiMessage::endOfTrack().withTimeStamp(juce::jmax(1,length)*step));
+   seq.sort();seq.updateMatchedPairs();file.addTrack(seq);return file;
+  }
  };
  void prepare(double rate) {sr=rate;output.ensureSize(32768);sequenceOutput.ensureSize(32768);reset();}
  void reset(){held.fill(0);forwarded.fill(false);skip.fill(false);heldCount=0;remaining=gate=0;activeCount=0;step=0;position.store(0);wasEnabled=wasPassing=splitting=false;capturedCount=0;output.clear();sequenceOutput.clear();}
